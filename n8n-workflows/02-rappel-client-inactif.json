@@ -1,0 +1,155 @@
+{
+  "name": "MerciCRM — 2. Rappel client inactif",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 8 * * *" }]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Tous les jours à 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MERCICRM_API_URL }}/clients",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "status", "value": "Actif" },
+            { "name": "limit",  "value": "200" },
+            { "name": "sort",   "value": "last_contact_at" },
+            { "name": "order",  "value": "asc" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.MERCICRM_API_TOKEN }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-clients",
+      "name": "Récupérer clients actifs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "split-clients",
+      "name": "Séparer chaque client",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            },
+            {
+              "leftValue": "={{ $json.last_contact_at ? (new Date() - new Date($json.last_contact_at)) / (1000*60*60*24) : 999 }}",
+              "rightValue": 30,
+              "operator": { "type": "number", "operation": "gte" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-inactive",
+      "name": "Inactif depuis 30j + a un email ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "On pense à vous, {{ $json.full_name }} !",
+        "emailType": "html",
+        "message": "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333\">\n<h2 style=\"color:#6c63ff\">Bonjour {{ $json.full_name }} 👋</h2>\n<p>Cela fait un moment que nous n'avons pas eu de vos nouvelles. Nous espérons que tout va bien !</p>\n<p>Si vous avez des questions, des besoins ou si vous souhaitez simplement discuter de nouveaux projets, nous sommes disponibles.</p>\n<div style=\"background:#f8f7ff;border-left:4px solid #6c63ff;padding:15px;margin:20px 0;border-radius:4px\">\n  <p style=\"margin:0;font-weight:bold\">Répondez simplement à cet email — nous serons ravis de vous entendre.</p>\n</div>\n<p>À très bientôt,<br><strong>L'équipe</strong></p>\n</body></html>",
+        "options": {}
+      },
+      "id": "send-reminder",
+      "name": "Envoyer email relance",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1120, 200],
+      "credentials": {
+        "gmailOAuth2": { "id": "REMPLACER_PAR_ID_CREDENTIAL_GMAIL", "name": "Gmail account" }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.MERCICRM_API_URL }}/clients/{{ $json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization",  "value": "Bearer {{ $env.MERCICRM_API_TOKEN }}" },
+            { "name": "Content-Type",   "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"last_contact_at\": \"{{ new Date().toISOString() }}\" }",
+        "options": {}
+      },
+      "id": "update-last-contact",
+      "name": "Mettre à jour last_contact_at",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "id": "aggregate-summary",
+      "name": "Résumé des relances",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [1120, 420]
+    }
+  ],
+  "connections": {
+    "Tous les jours à 8h": {
+      "main": [[{ "node": "Récupérer clients actifs", "type": "main", "index": 0 }]]
+    },
+    "Récupérer clients actifs": {
+      "main": [[{ "node": "Séparer chaque client", "type": "main", "index": 0 }]]
+    },
+    "Séparer chaque client": {
+      "main": [[{ "node": "Inactif depuis 30j + a un email ?", "type": "main", "index": 0 }]]
+    },
+    "Inactif depuis 30j + a un email ?": {
+      "main": [
+        [{ "node": "Envoyer email relance", "type": "main", "index": 0 }],
+        [{ "node": "Résumé des relances",   "type": "main", "index": 0 }]
+      ]
+    },
+    "Envoyer email relance": {
+      "main": [[{ "node": "Mettre à jour last_contact_at", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Chaque matin à 8h, récupère tous les clients actifs, filtre ceux sans contact depuis 30 jours, envoie un email de relance et met à jour last_contact_at pour éviter les doublons.",
+    "notes": "SETUP : 1) Connecter credential Gmail. 2) Définir les variables d'env MERCICRM_API_URL (ex: https://votre-api.railway.app/api) et MERCICRM_API_TOKEN (access token JWT d'un compte admin). 3) Ajuster le délai (30j) dans le nœud IF si besoin."
+  }
+}

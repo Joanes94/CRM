@@ -1,0 +1,233 @@
+{
+  "name": "MerciCRM — 3. Export Google Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 2 * * *" }]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Chaque nuit à 2h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MERCICRM_API_URL }}/transactions",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "limit", "value": "500" },
+            { "name": "sort",  "value": "created_at" },
+            { "name": "order", "value": "desc" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.MERCICRM_API_TOKEN }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-transactions",
+      "name": "Récupérer transactions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 280]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MERCICRM_API_URL }}/clients",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "limit", "value": "500" },
+            { "name": "sort",  "value": "created_at" },
+            { "name": "order", "value": "desc" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.MERCICRM_API_TOKEN }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-clients",
+      "name": "Récupérer clients",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 520]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "split-transactions",
+      "name": "Séparer transactions",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [680, 280]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "split-clients",
+      "name": "Séparer clients",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [680, 520]
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": { "__rl": true, "value": "REMPLACER_PAR_ID_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Transactions", "mode": "name" },
+        "options": {}
+      },
+      "id": "clear-transactions-sheet",
+      "name": "Vider feuille Transactions",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [900, 280],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "REMPLACER_PAR_ID_CREDENTIAL_SHEETS", "name": "Google Sheets account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "clear",
+        "documentId": { "__rl": true, "value": "REMPLACER_PAR_ID_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Clients", "mode": "name" },
+        "options": {}
+      },
+      "id": "clear-clients-sheet",
+      "name": "Vider feuille Clients",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [900, 520],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "REMPLACER_PAR_ID_CREDENTIAL_SHEETS", "name": "Google Sheets account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "REMPLACER_PAR_ID_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Transactions", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Référence":   "={{ $json.reference }}",
+            "Libellé":     "={{ $json.label }}",
+            "Client":      "={{ $json.clients?.full_name ?? '' }}",
+            "Montant (€)": "={{ $json.amount }}",
+            "Statut":      "={{ $json.status }}",
+            "Date":        "={{ $json.paid_at ? new Date($json.paid_at).toLocaleDateString('fr-FR') : new Date($json.created_at).toLocaleDateString('fr-FR') }}"
+          }
+        },
+        "options": { "cellFormat": "USER_ENTERED" }
+      },
+      "id": "write-transactions",
+      "name": "Écrire transactions",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [1120, 280],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "REMPLACER_PAR_ID_CREDENTIAL_SHEETS", "name": "Google Sheets account" }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "value": "REMPLACER_PAR_ID_GOOGLE_SHEET", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Clients", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Nom":             "={{ $json.full_name }}",
+            "Entreprise":      "={{ $json.company ?? '' }}",
+            "Email":           "={{ $json.email ?? '' }}",
+            "Téléphone":       "={{ $json.phone ?? '' }}",
+            "Statut":          "={{ $json.status }}",
+            "CA total (€)":    "={{ $json.total_revenue }}",
+            "Dernier contact": "={{ $json.last_contact_at ? new Date($json.last_contact_at).toLocaleDateString('fr-FR') : '' }}",
+            "Créé le":         "={{ new Date($json.created_at).toLocaleDateString('fr-FR') }}"
+          }
+        },
+        "options": { "cellFormat": "USER_ENTERED" }
+      },
+      "id": "write-clients",
+      "name": "Écrire clients",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [1120, 520],
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "REMPLACER_PAR_ID_CREDENTIAL_SHEETS", "name": "Google Sheets account" }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo":    "={{ $env.MERCICRM_ADMIN_EMAIL }}",
+        "subject":   "✅ Export CRM effectué — {{ new Date().toLocaleDateString('fr-FR') }}",
+        "emailType": "html",
+        "message":   "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px\"><h3 style=\"color:#6c63ff\">Export nocturne terminé ✅</h3><p>Le Google Sheets a été mis à jour avec succès.</p><ul><li>Transactions exportées</li><li>Clients exportés</li></ul><p style=\"color:#888;font-size:13px\">Export automatique MerciCRM — {{ new Date().toLocaleString('fr-FR') }}</p></body></html>",
+        "options": {}
+      },
+      "id": "notify-admin",
+      "name": "Email confirmation admin",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1340, 400],
+      "credentials": {
+        "gmailOAuth2": { "id": "REMPLACER_PAR_ID_CREDENTIAL_GMAIL", "name": "Gmail account" }
+      }
+    }
+  ],
+  "connections": {
+    "Chaque nuit à 2h": {
+      "main": [
+        [{ "node": "Récupérer transactions", "type": "main", "index": 0 }],
+        [{ "node": "Récupérer clients",      "type": "main", "index": 0 }]
+      ]
+    },
+    "Récupérer transactions": {
+      "main": [[{ "node": "Séparer transactions", "type": "main", "index": 0 }]]
+    },
+    "Récupérer clients": {
+      "main": [[{ "node": "Séparer clients", "type": "main", "index": 0 }]]
+    },
+    "Séparer transactions": {
+      "main": [[{ "node": "Vider feuille Transactions", "type": "main", "index": 0 }]]
+    },
+    "Séparer clients": {
+      "main": [[{ "node": "Vider feuille Clients", "type": "main", "index": 0 }]]
+    },
+    "Vider feuille Transactions": {
+      "main": [[{ "node": "Écrire transactions", "type": "main", "index": 0 }]]
+    },
+    "Vider feuille Clients": {
+      "main": [[{ "node": "Écrire clients", "type": "main", "index": 0 }]]
+    },
+    "Écrire transactions": {
+      "main": [[{ "node": "Email confirmation admin", "type": "main", "index": 0 }]]
+    },
+    "Écrire clients": {
+      "main": [[{ "node": "Email confirmation admin", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Chaque nuit à 2h, exporte toutes les transactions et tous les clients vers deux feuilles d'un Google Sheets. Vide d'abord les feuilles pour éviter les doublons, puis réécrit tout. Envoie un email de confirmation à l'admin.",
+    "notes": "SETUP : 1) Créer un Google Sheets avec deux feuilles nommées exactement 'Transactions' et 'Clients'. 2) Remplacer REMPLACER_PAR_ID_GOOGLE_SHEET par l'ID du Sheets (dans l'URL). 3) Connecter les credentials Gmail et Google Sheets. 4) Définir MERCICRM_ADMIN_EMAIL dans les variables d'env n8n."
+  }
+}

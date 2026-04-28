@@ -1,0 +1,96 @@
+{
+  "name": "MerciCRM — 1. Email nouveau lead",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mercicrm-new-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-new-lead",
+      "name": "Webhook — Nouveau lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "mercicrm-new-lead"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.email }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ]
+        }
+      },
+      "id": "check-email",
+      "name": "A un email ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Webhook — Nouveau lead').item.json.body.email }}",
+        "subject": "Bienvenue chez nous, {{ $('Webhook — Nouveau lead').item.json.body.full_name }} !",
+        "emailType": "html",
+        "message": "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333\">\n<h2 style=\"color:#6c63ff\">Bonjour {{ $('Webhook — Nouveau lead').item.json.body.full_name }} 👋</h2>\n<p>Merci de votre intérêt ! Nous avons bien reçu votre demande et un membre de notre équipe vous contactera très prochainement.</p>\n<hr style=\"border:none;border-top:1px solid #eee;margin:20px 0\">\n<p style=\"color:#888;font-size:14px\">Vous avez été ajouté à notre liste de contacts via <strong>{{ $('Webhook — Nouveau lead').item.json.body.source }}</strong>.</p>\n<p style=\"color:#888;font-size:14px\">À très bientôt,<br><strong>L'équipe</strong></p>\n</body></html>",
+        "options": {}
+      },
+      "id": "send-welcome-email",
+      "name": "Envoyer email bienvenue",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [680, 200],
+      "credentials": {
+        "gmailOAuth2": { "id": "REMPLACER_PAR_ID_CREDENTIAL_GMAIL", "name": "Gmail account" }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"success\": true, \"message\": \"Email envoyé à {{ $('Webhook — Nouveau lead').item.json.body.email }}\" }"
+      },
+      "id": "response-ok",
+      "name": "Réponse OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"success\": true, \"message\": \"Lead sans email — email non envoyé\" }"
+      },
+      "id": "response-skip",
+      "name": "Réponse — pas d'email",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [680, 420]
+    }
+  ],
+  "connections": {
+    "Webhook — Nouveau lead": {
+      "main": [[{ "node": "A un email ?", "type": "main", "index": 0 }]]
+    },
+    "A un email ?": {
+      "main": [
+        [{ "node": "Envoyer email bienvenue", "type": "main", "index": 0 }],
+        [{ "node": "Réponse — pas d'email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Envoyer email bienvenue": {
+      "main": [[{ "node": "Réponse OK", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Reçoit un webhook POST depuis MerciCRM à chaque création de lead et envoie un email de bienvenue via Gmail si le lead a une adresse email.",
+    "notes": "SETUP : 1) Connecter le credential Gmail OAuth2. 2) Copier l'URL du webhook et la coller dans VITE_N8N_WEBHOOK_NEW_LEAD dans le frontend. 3) Personnaliser le contenu HTML de l'email."
+  }
+}

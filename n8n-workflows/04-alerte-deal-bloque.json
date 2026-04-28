@@ -1,0 +1,171 @@
+{
+  "name": "MerciCRM — 4. Alerte deal bloqué",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 9 * * 1" }]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Chaque lundi à 9h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MERCICRM_API_URL }}/deals",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "limit", "value": "200" },
+            { "name": "sort",  "value": "updated_at" },
+            { "name": "order", "value": "asc" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.MERCICRM_API_TOKEN }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-deals",
+      "name": "Récupérer tous les deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "split-deals",
+      "name": "Séparer chaque deal",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.stage }}",
+              "rightValue": "Gagné",
+              "operator": { "type": "string", "operation": "notEquals" }
+            },
+            {
+              "leftValue": "={{ $json.stage }}",
+              "rightValue": "Perdu",
+              "operator": { "type": "string", "operation": "notEquals" }
+            },
+            {
+              "leftValue": "={{ (new Date() - new Date($json.updated_at)) / (1000*60*60*24) }}",
+              "rightValue": 7,
+              "operator": { "type": "number", "operation": "gte" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "filter-stuck",
+      "name": "Bloqué depuis 7j ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "id": "aggregate-stuck",
+      "name": "Regrouper deals bloqués",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.data.length }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ]
+        }
+      },
+      "id": "has-stuck-deals",
+      "name": "Y a-t-il des deals bloqués ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "sendTo":    "={{ $env.MERCICRM_ADMIN_EMAIL }}",
+        "subject":   "⚠️ {{ $json.data.length }} deal(s) bloqué(s) dans votre pipeline",
+        "emailType": "html",
+        "message":   "<!DOCTYPE html><html><body style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333\">\n<h2 style=\"color:#f59e0b\">⚠️ Deals bloqués — Action requise</h2>\n<p>Les deals suivants n'ont pas bougé depuis <strong>plus de 7 jours</strong> :</p>\n<table style=\"width:100%;border-collapse:collapse;margin:16px 0\">\n  <thead>\n    <tr style=\"background:#f8f7ff\">\n      <th style=\"text-align:left;padding:10px;border-bottom:2px solid #e5e7eb\">Deal</th>\n      <th style=\"text-align:left;padding:10px;border-bottom:2px solid #e5e7eb\">Étape</th>\n      <th style=\"text-align:left;padding:10px;border-bottom:2px solid #e5e7eb\">Montant</th>\n      <th style=\"text-align:left;padding:10px;border-bottom:2px solid #e5e7eb\">Bloqué depuis</th>\n    </tr>\n  </thead>\n  <tbody>\n    {{ $json.data.map(d => `\n    <tr>\n      <td style=\"padding:10px;border-bottom:1px solid #f3f4f6\">${d.title}</td>\n      <td style=\"padding:10px;border-bottom:1px solid #f3f4f6\"><span style=\"background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:12px;font-size:12px\">${d.stage}</span></td>\n      <td style=\"padding:10px;border-bottom:1px solid #f3f4f6\">${new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(d.amount)}</td>\n      <td style=\"padding:10px;border-bottom:1px solid #f3f4f6\">${Math.floor((new Date()-new Date(d.updated_at))/(1000*60*60*24))} jours</td>\n    </tr>`).join('') }}\n  </tbody>\n</table>\n<div style=\"background:#fff7ed;border-left:4px solid #f59e0b;padding:14px;border-radius:4px;margin-top:16px\">\n  <p style=\"margin:0\"><strong>Action recommandée :</strong> Connectez-vous à MerciCRM pour faire avancer ces opportunités ou les clôturer.</p>\n</div>\n<p style=\"color:#9ca3af;font-size:12px;margin-top:20px\">Rapport automatique MerciCRM — {{ new Date().toLocaleDateString('fr-FR') }}</p>\n</body></html>",
+        "options": {}
+      },
+      "id": "send-alert-email",
+      "name": "Envoyer email alerte",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1560, 120],
+      "credentials": {
+        "gmailOAuth2": { "id": "REMPLACER_PAR_ID_CREDENTIAL_GMAIL", "name": "Gmail account" }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Aucun deal bloqué — on log juste pour le monitoring\nconsole.log('[MerciCRM] Vérification lundi : aucun deal bloqué. Pipeline en bonne santé.');\nreturn items;"
+      },
+      "id": "no-stuck-deals",
+      "name": "Rien à signaler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    }
+  ],
+  "connections": {
+    "Chaque lundi à 9h": {
+      "main": [[{ "node": "Récupérer tous les deals", "type": "main", "index": 0 }]]
+    },
+    "Récupérer tous les deals": {
+      "main": [[{ "node": "Séparer chaque deal", "type": "main", "index": 0 }]]
+    },
+    "Séparer chaque deal": {
+      "main": [[{ "node": "Bloqué depuis 7j ?", "type": "main", "index": 0 }]]
+    },
+    "Bloqué depuis 7j ?": {
+      "main": [
+        [{ "node": "Regrouper deals bloqués", "type": "main", "index": 0 }]
+      ]
+    },
+    "Regrouper deals bloqués": {
+      "main": [[{ "node": "Y a-t-il des deals bloqués ?", "type": "main", "index": 0 }]]
+    },
+    "Y a-t-il des deals bloqués ?": {
+      "main": [
+        [{ "node": "Envoyer email alerte",  "type": "main", "index": 0 }],
+        [{ "node": "Rien à signaler",       "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Chaque lundi à 9h, vérifie tous les deals ouverts (hors Gagné/Perdu). Si un deal n'a pas été mis à jour depuis 7 jours ou plus, envoie un email récapitulatif à l'admin avec le tableau des deals bloqués, leur étape et le nombre de jours sans mouvement.",
+    "notes": "SETUP : 1) Connecter credential Gmail. 2) Définir variables d'env : MERCICRM_API_URL, MERCICRM_API_TOKEN, MERCICRM_ADMIN_EMAIL. 3) Ajuster le seuil de 7 jours dans le nœud IF 'Bloqué depuis 7j' si besoin."
+  }
+}
